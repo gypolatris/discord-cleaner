@@ -1,0 +1,8 @@
+# Tout est ignoré, sauf la liste ci-dessous : aucune sauvegarde, aucun token
+# et aucun fichier de reprise ne peut être publié par accident.
+*
+!.gitignore
+!LICENSE
+!README.md
+!requirements.txt
+!discord_cleaner.py
