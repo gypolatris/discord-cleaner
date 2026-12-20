@@ -28,15 +28,39 @@ python3 -m venv .venv
 
 ## Ton token
 
-L'outil a besoin du token de ton compte. Dans Discord ouvert dans un navigateur : `F12`, onglet **Réseau**, une requête vers `discord.com/api`, puis l'en-tête `Authorization`.
+Le token est la clé qui permet à l'outil d'agir avec ton compte.
 
-**Ce token donne un accès complet à ton compte, sans mot de passe.**
+> [!CAUTION]
+> **Il donne un accès complet à ton compte, sans mot de passe.** Ne l'envoie à personne et ne l'écris ni dans le code, ni dans un fichier en clair, ni dans une issue GitHub. S'il a fuité, change ton mot de passe Discord pour le désactiver.
 
-- Colle-le seulement quand le script le demande : il ne s'affiche pas.
-- Ne l'écris ni dans le code, ni dans un fichier, ni dans une issue GitHub.
-- S'il a fuité, change ton mot de passe Discord pour le désactiver.
+### Le trouver
 
-La variable d'environnement `DISCORD_TOKEN` est aussi acceptée.
+1. Ouvre [discord.com/app](https://discord.com/app) dans ton navigateur et connecte-toi.
+2. Appuie sur `F12`, puis ouvre l'onglet **Réseau** (**Network**).
+3. Tape `messages` dans le champ de filtre.
+4. Clique sur une conversation dans Discord : des requêtes apparaissent.
+5. Clique sur une requête qui commence par `messages?limit=`.
+6. Dans **En-têtes** (**Headers**), sous les en-têtes de la requête, copie la valeur de `Authorization`.
+
+Ne colle jamais de code dans la console du navigateur pour obtenir ton token : c'est une arnaque courante.
+
+### L'utiliser
+
+Lance une commande, puis colle le token quand le script affiche `Token Discord :`. **Rien ne s'affiche pendant que tu colles, c'est normal.** Appuie sur Entrée.
+
+Pour ne pas le recoller à chaque commande, ajoute `--remember` une fois :
+
+```bash
+.venv/bin/python discord_cleaner.py --list-dms --remember
+```
+
+Le token est alors gardé dans le trousseau chiffré de ton système (GNOME, KDE, macOS ou Windows), jamais dans un fichier du projet. Pour l'effacer :
+
+```bash
+.venv/bin/python discord_cleaner.py --forget
+```
+
+La variable d'environnement `DISCORD_TOKEN` est aussi acceptée et passe avant le trousseau.
 
 ## Utilisation
 
@@ -79,12 +103,14 @@ Commence toujours par compter, puis sauvegarder, et supprime en dernier.
 | `--state FICHIER` | change le fichier de reprise |
 | `--delay`, `--search-delay` | pauses entre les suppressions et entre les pages de recherche |
 | `--yes` | ne demande pas de confirmation |
+| `--remember`, `--forget` | garde le token dans le trousseau du système, ou l'efface |
 
 L'aide complète est dans `--help`.
 
 ## Limites
 
-- **C'est lent :** compte environ un message par seconde, car Discord limite le débit.
+- **Supprimer est lent :** compte environ 40 messages par minute. Discord donne les messages par paquets de 100, mais demande une requête par suppression et en limite le débit.
+- **Certains messages restent :** Discord ne laisse pas supprimer les messages système, comme les appels.
 - **Gros serveurs :** la recherche s'arrête à 5000 messages. Relance la commande après la suppression pour traiter la suite.
 - **Les images ne sont pas téléchargées :** la sauvegarde contient seulement leurs liens, qui peuvent cesser de marcher.
 - **Les sauvegardes sont en clair.** Elles peuvent contenir les messages d'autres personnes : ne les publie pas.

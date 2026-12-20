@@ -7,6 +7,7 @@ discord_cleaner.py — liste, sauvegarde et supprime TES propres messages Discor
 
 Ton token donne un accès complet à ton compte : ne le partage jamais et ne
 l'écris pas dans ce fichier. Le script le demande au lancement, sans l'afficher.
+Avec --remember, il le garde dans le trousseau chiffré du système.
 
 Aide complète : python discord_cleaner.py --help
 """
@@ -25,10 +26,22 @@ try:
 except ImportError:
     sys.exit("Il faut installer 'requests' :  pip install requests")
 
+try:  # facultatif : seulement pour --remember et --forget
+    import keyring
+    from keyring.errors import KeyringError, PasswordDeleteError
+except ImportError:
+    keyring = None
+
 API = "https://discord.com/api/v9"
-UA = "discord-cleaner/1.0 (+https://github.com/gypolatris/discord-cleaner)"
+UA = "discord-cleaner/1.2 (+https://github.com/gypolatris/discord-cleaner)"
+KEYRING = ("discord-cleaner", "token")  # service et nom dans le trousseau
 TIMEOUT = 30          # secondes avant d'abandonner une requête sans réponse
 SEARCH_LIMIT = 5000   # Discord refuse d'aller plus loin dans une recherche
+
+# Messages système que Discord ne laisse pas supprimer : membre ajouté ou retiré
+# d'un groupe, appel, changement de nom ou d'icône, début de fil.
+SYSTEM_TYPES = {1, 2, 3, 4, 5, 21}
+MAX_DELAY = 3.0       # pause maximale entre deux suppressions (s)
 
 SNOWFLAKE = re.compile(r"\b(\d{17,20})\b")
 IMG_EXT = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp")
@@ -45,7 +58,7 @@ def _on_sigint(sig, frame):
 
 
 class Cleaner:
-    def __init__(self, token, floor_delay=0.4, search_delay=1.0):
+    def __init__(self, token, floor_delay=1.0, search_delay=1.0):
         self.floor = floor_delay
         self.search_delay = search_delay
         self.complete = True  # la dernière recherche est-elle allée au bout ?
@@ -57,7 +70,8 @@ class Cleaner:
         })
         me = self.request("GET", "/users/@me")
         if not me:
-            sys.exit("Token invalide ou requête refusée.")
+            sys.exit("Token invalide ou requête refusée. S'il vient du trousseau, "
+                     "relance avec --remember pour le remplacer.")
         self.me = me["id"]
         print(f"Connecté en tant que {me.get('username')} (id {self.me})\n")
 
@@ -72,7 +86,12 @@ class Cleaner:
                     retry = float(r.json().get("retry_after", 1))
                 except Exception:
                     retry = 1.0
-                print(f"    (rate-limited, pause {retry:.1f}s)")
+                if method == "DELETE" and self.floor < MAX_DELAY:
+                    # Mieux vaut ralentir une fois que se faire refuser à chaque message.
+                    self.floor = min(self.floor + 0.1, MAX_DELAY)
+                    print(f"    (Discord demande de ralentir : pause de {self.floor:.1f}s)")
+                else:
+                    print(f"    (limite de débit, pause {retry:.1f}s)")
                 time.sleep(retry + 0.3)
                 continue
 
@@ -248,18 +267,21 @@ class Cleaner:
         n = len(messages)
         goal = n if limit is None else min(n, limit)
         print(f"\nSuppression de {goal} messages... (Ctrl+C pour arrêter proprement)")
-        done, start = 0, time.time()
+        done, tried, start = 0, 0, time.time()
         for i, m in enumerate(messages, 1):
             if _INTERRUPT or done >= goal:
                 break
             ok = self.request("DELETE", f"/channels/{m['channel_id']}/messages/{m['id']}")
             done += 1 if ok else 0
             if i % 25 == 0 or i == n or done == goal:
-                rate = done / max(time.time() - start, 0.001)
-                eta = (goal - done) / rate / 60 if rate else 0
+                rate = i / max(time.time() - start, 0.001)
+                eta = min(n - i, goal - done) / rate / 60
                 print(f"  [{i}/{n}] {done} supprimés | {rate:.1f}/s | reste ~{eta:.0f} min")
+            tried = i
             time.sleep(self.floor)
         print(f"Fini : {done}/{n} supprimés dans ce salon.")
+        if tried > done:
+            print(f"  {tried - done} refusés par Discord.")
         return done
 
 
@@ -289,6 +311,42 @@ def unused_path(path):
         path = f"{base}_{n}{ext}"
         n += 1
     return path
+
+
+def stored_token():
+    """Token gardé dans le trousseau, ou None."""
+    if keyring is None:
+        return None
+    try:
+        return keyring.get_password(*KEYRING)
+    except KeyringError:
+        return None
+
+
+def ask_token():
+    try:
+        return getpass.getpass("Token Discord : ").strip()
+    except (KeyboardInterrupt, EOFError):
+        sys.exit("\nAnnulé.")
+
+
+def remember_token(token):
+    try:
+        keyring.set_password(*KEYRING, token)
+        print("Token gardé dans le trousseau : il ne sera plus demandé "
+              "(--forget pour l'effacer).\n")
+    except KeyringError as e:
+        print(f"Trousseau indisponible, token non gardé ({type(e).__name__}).\n")
+
+
+def forget_token():
+    try:
+        keyring.delete_password(*KEYRING)
+        print("Token effacé du trousseau.")
+    except PasswordDeleteError:
+        print("Aucun token dans le trousseau.")
+    except KeyringError as e:
+        sys.exit(f"Trousseau indisponible ({type(e).__name__}).")
 
 
 def load_state(path):
@@ -338,6 +396,12 @@ SAUVEGARDER TOUTE UNE CONVERSATION
    Le fichier porte le suffixe "_full". La suppression ne touche que tes
    messages, jamais ceux des autres.
 
+NE PLUS RETAPER LE TOKEN
+------------------------
+       --list-dms --remember   le demande une fois, puis le garde dans le
+                               trousseau chiffré du système
+       --forget                l'efface du trousseau
+
 GROS VOLUMES
 ------------
        --max 2000   s'arrêter après 2000 suppressions, relancer pour continuer
@@ -370,7 +434,8 @@ def main():
     p.add_argument("--type", choices=["image", "video", "file", "link", "text"],
                    help="ne garder que ce type de contenu")
     p.add_argument("--contains", metavar="TEXTE", help="ne garder que les messages contenant TEXTE")
-    p.add_argument("--delay", type=float, default=0.4, help="plancher (s) entre suppressions")
+    p.add_argument("--delay", type=float, default=1.0,
+                   help="pause (s) entre suppressions, augmentée si Discord le demande (défaut 1.0)")
     p.add_argument("--search-delay", type=float, default=1.0,
                    help="plancher (s) entre deux pages de recherche serveur (défaut 1.0)")
     p.add_argument("--max", dest="max_del", metavar="N", type=int,
@@ -378,7 +443,16 @@ def main():
     p.add_argument("--state", metavar="F", default=".discord_cleaner_state.json",
                    help="fichier de reprise : salons déjà vidés (défaut %(default)s)")
     p.add_argument("--yes", action="store_true", help="ne pas demander confirmation avant suppression")
+    p.add_argument("--remember", action="store_true",
+                   help="garder le token dans le trousseau chiffré du système")
+    p.add_argument("--forget", action="store_true", help="effacer le token du trousseau")
     args = p.parse_args()
+
+    if (args.remember or args.forget) and keyring is None:
+        p.error("il faut installer 'keyring' :  pip install keyring")
+    if args.forget:
+        forget_token()
+        return
 
     if not (args.guild or args.dm or args.all_dms or args.from_file
             or args.list_guilds or args.list_dms):
@@ -393,12 +467,14 @@ def main():
     if args.from_file and not os.path.isfile(args.from_file):
         p.error(f"fichier introuvable : {args.from_file}")
 
-    try:
-        token = os.environ.get("DISCORD_TOKEN") or getpass.getpass("Token Discord : ").strip()
-    except (KeyboardInterrupt, EOFError):
-        sys.exit("\nAnnulé.")
+    token = os.environ.get("DISCORD_TOKEN")
+    if not token and not args.remember:  # --remember : en demander un nouveau
+        token = stored_token()
+    token = token or ask_token()
     signal.signal(signal.SIGINT, _on_sigint)
     c = Cleaner(token, floor_delay=args.delay, search_delay=args.search_delay)
+    if args.remember:  # seulement après une connexion réussie
+        remember_token(token)
 
     if args.list_guilds:
         print("Tes serveurs :"); c.list_guilds(); return
@@ -448,6 +524,9 @@ def main():
             print(f"  {len(msgs)} messages t'appartenant.")
         if not c.complete:
             print("  attention : la recherche n'est pas allée au bout.")
+        system = sum(m["author"]["id"] == c.me and m.get("type") in SYSTEM_TYPES for m in msgs)
+        if system:
+            print(f"  dont {system} messages système (appels…), impossibles à supprimer.")
         found_total += len(msgs)
 
         if args.save and msgs:
@@ -463,8 +542,9 @@ def main():
             print("  interrompu : rien n'a été supprimé dans ce salon.")
             break
 
-        # On ne supprime que ses propres messages.
-        to_delete = [m for m in msgs if m["author"]["id"] == c.me]
+        # On ne supprime que ses propres messages, hors messages système.
+        to_delete = [m for m in msgs
+                     if m["author"]["id"] == c.me and m.get("type") not in SYSTEM_TYPES]
         # Un salon n'est « vidé » que si on a tout vu, sans filtre.
         everything = c.complete and not (args.contains or args.type)
         n_del = 0
