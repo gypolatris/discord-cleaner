@@ -3,7 +3,7 @@
 Liste, sauvegarde et supprime **tes propres** messages Discord, depuis le terminal.
 
 > [!WARNING]
-> **Lis ceci avant de l'utiliser.** Automatiser un compte utilisateur (« self-bot ») est contraire aux règles de Discord et **peut entraîner la suppression de ton compte**. Ce projet n'est pas lié à Discord et tu l'utilises à tes risques. Pour une méthode officielle, passe par les paramètres de confidentialité de Discord ou par une demande d'effacement de tes données.
+> **Lis ceci avant de l'utiliser.** Automatiser un compte utilisateur (« self-bot ») est contraire aux règles de Discord et **peut entraîner la suppression de ton compte**. Ce projet n'est pas lié à Discord et tu l'utilises à tes risques : voir [Légalité et risques](#légalité-et-risques). Pour une méthode officielle, passe par les paramètres de confidentialité de Discord ou par une demande d'effacement de tes données.
 
 ## Ce que fait l'outil
 
@@ -14,6 +14,33 @@ Liste, sauvegarde et supprime **tes propres** messages Discord, depuis le termin
 - **Reprendre** après une interruption : les salons déjà vidés sont sautés
 
 Il ne supprime que tes messages, jamais ceux des autres.
+
+## Légalité et risques
+
+### Ce que dit Discord
+
+Discord interdit d'automatiser un compte utilisateur ou d'utiliser son token dans une application. La sanction possible est la suspension ou la suppression du compte : voir [les règles de Discord](https://discord.com/safety/360044104071-Tips-against-spam-and-hacking).
+
+**Cela vaut pour tout l'outil**, même pour compter ou sauvegarder. Il n'existe pas de réglage sans risque.
+
+### Ce que dit la loi
+
+Enfreindre les conditions d'un service n'est pas forcément illégal, mais cela dépend de ton pays et de ce que tu fais des données. Avec `--include-others`, tu sauvegardes les messages d'autres personnes : garde-les pour un usage privé et ne les publie pas sans leur accord. Dans l'Union européenne, le RGPD peut s'appliquer dès que tu sors de cet usage.
+
+Cette section n'est pas un avis juridique.
+
+### Sauvegarder ou supprimer : ce n'est pas pareil
+
+| | Sauvegarde | Suppression |
+|---|---|---|
+| **Fiabilité** | fonctionne bien, testée sur des conversations de plus de 10 000 messages | fonctionne, mais certains messages sont refusés |
+| **Vitesse** | rapide : 100 messages par requête | lente : un message par requête, environ 40 par minute |
+| **Limites de débit** | rares | fréquentes (`rate limit`) |
+| **Réversible** | oui, rien n'est modifié | **non, c'est définitif** |
+
+Quand Discord demande de ralentir, le script attend, réessaie et allonge sa pause. Ce n'est pas une erreur. Mais des milliers de suppressions d'affilée sont une activité automatique facile à repérer : plus tu en fais, plus le risque augmente. `--max` permet de répartir sur plusieurs jours, sans supprimer ce risque.
+
+**Si tu tiens à ton compte, n'utilise pas la suppression en masse.**
 
 ## Installation
 
@@ -109,7 +136,7 @@ L'aide complète est dans `--help`.
 
 ## Limites
 
-- **Supprimer est lent :** compte environ 40 messages par minute. Discord donne les messages par paquets de 100, mais demande une requête par suppression et en limite le débit.
+- **Supprimer est lent :** compte environ 2 h 30 pour 6 000 messages.
 - **Certains messages restent :** Discord ne laisse pas supprimer les messages système, comme les appels.
 - **Gros serveurs :** la recherche s'arrête à 5000 messages. Relance la commande après la suppression pour traiter la suite.
 - **Les images ne sont pas téléchargées :** la sauvegarde contient seulement leurs liens, qui peuvent cesser de marcher.
